@@ -442,11 +442,12 @@ file is missing, the bot logs a warning and uses the bundled board automatically
 An invalid or unreadable override disables the command. No extra storage or
 file upload is needed for the bundled board.
 
-The bundled ZIP holds 35 public GIFs (`A1.gif` through `E7.gif`) and
+The bundled ZIP holds 44 public GIFs (columns `A` through `F` in rows 1–7,
+plus `A8` and `B8`). The original 35 squares are unchanged. The ZIP also includes
 `members.sha256.json`, mapping the lowercase SHA-256 digest of the ASCII string
 `mindo-lfg:v1:<decimal Discord ID>` to each square. This avoids listing raw IDs.
 Anyone who already knows an ID can check it against the roster.
 
 Private ZIPs with a `members.json` map of decimal Discord IDs to squares
-remain supported, including the 34-member board without `C4`. Keep private
+remain supported for all three layouts (44, 35, or 34 without `C4`). Keep private
 packs outside the source checkout. Each GIF must be at most 5 MiB.

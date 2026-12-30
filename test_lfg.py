@@ -127,6 +127,7 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(board.archive.close)
         self.assertNotIn("members.json", board.archive.namelist())
         self.assertIn("members.sha256.json", board.archive.namelist())
+        self.assertEqual(len(board.squares), 44)
         self.assertEqual(set(board.squares.values()), lfg.SQUARES)
 
     async def test_missing_mount_uses_bundled_board(self):
@@ -154,13 +155,26 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(BadZipFile):
             lfg.load_board(str(self.path))
 
-    async def test_old_board_with_center_logo(self):
+    def make_pack(self, squares):
         old = self.path.with_name("old.zip")
-        members = {uid: sq for uid, sq in self.ids.items() if sq != "C4"}
+        members = {uid: sq for uid, sq in self.ids.items() if sq in squares}
         with ZipFile(old, "w") as archive:
             archive.writestr("members.json", json.dumps(members))
             for sq in members.values():
                 archive.writestr(sq + ".gif", b"GIF89a" + sq.encode())
+        return old, members
+
+    async def test_old_full_board(self):
+        old, members = self.make_pack(lfg.ORIGINAL_SQUARES)
+        board = lfg.Portraits(old)
+        self.addCleanup(board.archive.close)
+        self.assertEqual(len(board.squares), 35)
+        call = fake(next(uid for uid, sq in members.items() if sq == "C4"))
+        await board.show(call)
+        self.assertEqual(call.posts[0][2], b"GIF89aC4")
+
+    async def test_old_board_with_center_logo(self):
+        old, members = self.make_pack(lfg.ORIGINAL_SQUARES - {"C4"})
         board = lfg.Portraits(old)
         self.addCleanup(board.archive.close)
         self.assertEqual(board.squares, {lfg.member_key(uid): sq for uid, sq in members.items()})
@@ -168,6 +182,13 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
         await board.show(call)
         self.assertTrue(call.posts[0][0])
         self.assertIsNone(call.posts[0][2])
+
+    def test_incomplete_expansion_refused(self):
+        for square in ("C4", "F1", "B8"):
+            with self.subTest(square=square):
+                bad, _ = self.make_pack(lfg.SQUARES - {square})
+                with self.assertRaises(ValueError):
+                    lfg.Portraits(bad)
 
     def test_incomplete_board_refused(self):
         bad = self.path.with_name("bad.zip")

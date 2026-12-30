@@ -18,7 +18,8 @@ from discord import app_commands
 LOG = logging.getLogger(__name__)
 MINDO = 1400787114333044887
 GENERAL = 1400848157436280943
-SQUARES = {f"{x}{y}" for x in "ABCDE" for y in range(1, 8)}
+ORIGINAL_SQUARES = {f"{x}{y}" for x in "ABCDE" for y in range(1, 8)}
+SQUARES = ORIGINAL_SQUARES | {f"F{y}" for y in range(1, 8)} | {"A8", "B8"}
 COOLDOWN = 3600
 MAX_GIF = 5 * 1024 * 1024
 BUNDLED_PACK = Path(__file__).resolve().parent / "assets" / "mindo-lfg.zip"
@@ -35,12 +36,15 @@ class Portraits:
     def __init__(self, path: Path):
         self.archive = zipfile.ZipFile(path, "r")
         try:
-            # The first board used its center for the logo.
-            squares = SQUARES if "C4.gif" in self.archive.namelist() else SQUARES - {"C4"}
-            hashed = "members.sha256.json" in self.archive.namelist()
+            names = self.archive.namelist()
+            squares = SQUARES
+            if "F1.gif" not in names:
+                # The original 5-column boards had either a portrait or a logo at C4.
+                squares = ORIGINAL_SQUARES if "C4.gif" in names else ORIGINAL_SQUARES - {"C4"}
+            hashed = "members.sha256.json" in names
             manifest = "members.sha256.json" if hashed else "members.json"
             expected = {manifest} | {s + ".gif" for s in squares}
-            if sorted(self.archive.namelist()) != sorted(expected):
+            if sorted(names) != sorted(expected):
                 raise ValueError("Unexpected board contents")
             if self.archive.getinfo(manifest).file_size > 8192:
                 raise ValueError("Oversized roster")
