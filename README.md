@@ -442,7 +442,8 @@ channels get a private hint.
    Test with a board member. Another member should see the first GIF, while
    an immediate repeat should be visible only to the caller.
 
-The ZIP root contains `members.json` mapping 34 decimal Discord user ID strings
-to unique squares, plus one GIF per square (`A1.gif` through `E7.gif`, except
-`C4`, the board logo). Each file must be at most 5 MiB. A missing or rejected
-pack leaves other commands available. Use a new pack and restart for changes.
+The ZIP root contains `members.json` mapping 35 decimal Discord user ID strings
+to unique squares, plus one GIF per square (`A1.gif` through `E7.gif`). The original
+34-member pack omitting `C4` from both the roster and files also works. Each GIF
+must be at most 5 MiB. A missing or rejected pack leaves other commands
+available. Use a new pack and restart for changes.

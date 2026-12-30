@@ -16,7 +16,7 @@ from discord import app_commands
 LOG = logging.getLogger(__name__)
 MINDO = 1400787114333044887
 GENERAL = 1400848157436280943
-SQUARES = {f"{x}{y}" for x in "ABCDE" for y in range(1, 8)} - {"C4"}
+SQUARES = {f"{x}{y}" for x in "ABCDE" for y in range(1, 8)}
 COOLDOWN = 3600
 MAX_GIF = 5 * 1024 * 1024
 
@@ -27,20 +27,22 @@ class Portraits:
     def __init__(self, path: Path):
         self.archive = zipfile.ZipFile(path, "r")
         try:
-            expected = {"members.json"} | {s + ".gif" for s in SQUARES}
+            # The first board used its center for the logo.
+            squares = SQUARES if "C4.gif" in self.archive.namelist() else SQUARES - {"C4"}
+            expected = {"members.json"} | {s + ".gif" for s in squares}
             if sorted(self.archive.namelist()) != sorted(expected):
                 raise ValueError("Unexpected board contents")
             if self.archive.getinfo("members.json").file_size > 8192:
                 raise ValueError("Oversized roster")
             roster = json.loads(self.archive.read("members.json"))
-            if not isinstance(roster, dict) or len(roster) != len(SQUARES):
+            if not isinstance(roster, dict) or len(roster) != len(squares):
                 raise ValueError("Invalid roster size")
-            if set(roster.values()) != SQUARES or not all(
+            if set(roster.values()) != squares or not all(
                 key.isascii() and key.isdigit() and 15 <= len(key) <= 20
                 and str(int(key)) == key for key in roster
             ):
                 raise ValueError("Invalid board mapping")
-            for square in SQUARES:
+            for square in squares:
                 name = square + ".gif"
                 if not 6 < self.archive.getinfo(name).file_size <= MAX_GIF:
                     raise ValueError("Unexpected GIF size")

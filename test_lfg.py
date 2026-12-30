@@ -122,6 +122,21 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
             await command.callback(call)
             self.assertFalse(call.posts[0][0])
 
+    async def test_old_board_with_center_logo(self):
+        old = self.path.with_name("old.zip")
+        members = {uid: sq for uid, sq in self.ids.items() if sq != "C4"}
+        with ZipFile(old, "w") as archive:
+            archive.writestr("members.json", json.dumps(members))
+            for sq in members.values():
+                archive.writestr(sq + ".gif", b"GIF89a" + sq.encode())
+        board = lfg.Portraits(old)
+        self.addCleanup(board.archive.close)
+        self.assertEqual(board.squares, members)
+        call = fake(next(uid for uid, sq in self.ids.items() if sq == "C4"))
+        await board.show(call)
+        self.assertTrue(call.posts[0][0])
+        self.assertIsNone(call.posts[0][2])
+
     def test_incomplete_board_refused(self):
         bad = self.path.with_name("bad.zip")
         with ZipFile(bad, "w") as archive:
