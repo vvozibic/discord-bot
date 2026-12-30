@@ -19,7 +19,8 @@ LOG = logging.getLogger(__name__)
 MINDO = 1400787114333044887
 GENERAL = 1400848157436280943
 ORIGINAL_SQUARES = {f"{x}{y}" for x in "ABCDE" for y in range(1, 8)}
-SQUARES = ORIGINAL_SQUARES | {f"F{y}" for y in range(1, 8)} | {"A8", "B8"}
+BOARD_44 = ORIGINAL_SQUARES | {f"F{y}" for y in range(1, 8)} | {"A8", "B8"}
+SQUARES = BOARD_44 | {"C8"}
 COOLDOWN = 3600
 MAX_GIF = 5 * 1024 * 1024
 BUNDLED_PACK = Path(__file__).resolve().parent / "assets" / "mindo-lfg.zip"
@@ -37,7 +38,7 @@ class Portraits:
         self.archive = zipfile.ZipFile(path, "r")
         try:
             names = self.archive.namelist()
-            squares = SQUARES
+            squares = SQUARES if "C8.gif" in names else BOARD_44
             if "F1.gif" not in names:
                 # The original 5-column boards had either a portrait or a logo at C4.
                 squares = ORIGINAL_SQUARES if "C4.gif" in names else ORIGINAL_SQUARES - {"C4"}
