@@ -1,11 +1,13 @@
-"""Opt-in /lfg for the Mindo community portrait board. Keep the pack out of Git."""
+"""Opt-in /lfg for the Mindo community portrait board. Accept bundled or private ZIPs."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import time
 import zipfile
@@ -19,6 +21,12 @@ GENERAL = 1400848157436280943
 SQUARES = {f"{x}{y}" for x in "ABCDE" for y in range(1, 8)}
 COOLDOWN = 3600
 MAX_GIF = 5 * 1024 * 1024
+BUNDLED_PACK = Path(__file__).resolve().parent / "assets" / "mindo-lfg.zip"
+
+
+def member_key(member_id: int) -> str:
+    """Match the bundled roster without publishing raw member IDs."""
+    return hashlib.sha256(f"mindo-lfg:v1:{member_id}".encode("ascii")).hexdigest()
 
 
 class Portraits:
@@ -29,17 +37,19 @@ class Portraits:
         try:
             # The first board used its center for the logo.
             squares = SQUARES if "C4.gif" in self.archive.namelist() else SQUARES - {"C4"}
-            expected = {"members.json"} | {s + ".gif" for s in squares}
+            hashed = "members.sha256.json" in self.archive.namelist()
+            manifest = "members.sha256.json" if hashed else "members.json"
+            expected = {manifest} | {s + ".gif" for s in squares}
             if sorted(self.archive.namelist()) != sorted(expected):
                 raise ValueError("Unexpected board contents")
-            if self.archive.getinfo("members.json").file_size > 8192:
+            if self.archive.getinfo(manifest).file_size > 8192:
                 raise ValueError("Oversized roster")
-            roster = json.loads(self.archive.read("members.json"))
+            roster = json.loads(self.archive.read(manifest))
             if not isinstance(roster, dict) or len(roster) != len(squares):
                 raise ValueError("Invalid roster size")
+            pattern = r"[0-9a-f]{64}" if hashed else r"[1-9][0-9]{14,19}"
             if set(roster.values()) != squares or not all(
-                key.isascii() and key.isdigit() and 15 <= len(key) <= 20
-                and str(int(key)) == key for key in roster
+                re.fullmatch(pattern, key) for key in roster
             ):
                 raise ValueError("Invalid board mapping")
             for square in squares:
@@ -48,7 +58,9 @@ class Portraits:
                     raise ValueError("Unexpected GIF size")
                 if self.archive.read(name)[:6] not in (b"GIF89a", b"GIF87a"):
                     raise ValueError("Expected a GIF")
-            self.squares = {int(key): sq for key, sq in roster.items()}
+            self.squares = roster if hashed else {
+                member_key(int(key)): sq for key, sq in roster.items()
+            }
         except Exception:
             self.archive.close()
             raise
@@ -66,7 +78,7 @@ class Portraits:
         if interaction.channel_id != GENERAL:
             return await hint(f"Use /lfg in <#{GENERAL}> to reveal your GIF.")
         member = interaction.user.id
-        square = self.squares.get(member)
+        square = self.squares.get(member_key(member))
         if square is None:
             return await hint("Your PFP isn't on this board yet 💚")
         if member in self.busy:
@@ -106,16 +118,27 @@ class Portraits:
             self.busy.discard(member)
 
 
+def load_board(configured: str) -> Portraits:
+    if configured != "bundled":
+        try:
+            return Portraits(Path(configured))
+        except FileNotFoundError:
+            LOG.warning("Configured LFG pack is missing. Loading the bundled board.")
+    return Portraits(BUNDLED_PACK)
+
+
 def register_lfg_command(tree: app_commands.CommandTree):
     """The existing command sync picks this up only when a pack is configured."""
     configured = os.getenv("MINDO_LFG_PACK", "").strip()
     if not configured:
         return None
     try:
-        board = Portraits(Path(configured))
+        board = load_board(configured)
     except Exception as exc:
         LOG.error("LFG disabled. Invalid or inaccessible pack (%s).", type(exc).__name__)
         return None
+
+    LOG.info("Loaded %d LFG portraits.", len(board.squares))
 
     @tree.command(name="lfg", description="Reveal your animated Mindo PFP in general chat")
     @app_commands.guild_only()
