@@ -127,7 +127,7 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(board.archive.close)
         self.assertNotIn("members.json", board.archive.namelist())
         self.assertIn("members.sha256.json", board.archive.namelist())
-        self.assertEqual(len(board.squares), 44)
+        self.assertEqual(len(board.squares), 45)
         self.assertEqual(set(board.squares.values()), lfg.SQUARES)
 
     async def test_missing_mount_uses_bundled_board(self):
@@ -163,6 +163,15 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
             for sq in members.values():
                 archive.writestr(sq + ".gif", b"GIF89a" + sq.encode())
         return old, members
+
+    async def test_previous_44_member_board(self):
+        old, members = self.make_pack(lfg.BOARD_44)
+        board = lfg.Portraits(old)
+        self.addCleanup(board.archive.close)
+        self.assertEqual(len(board.squares), 44)
+        call = fake(next(uid for uid, sq in members.items() if sq == "B8"))
+        await board.show(call)
+        self.assertEqual(call.posts[0][2], b"GIF89aB8")
 
     async def test_old_full_board(self):
         old, members = self.make_pack(lfg.ORIGINAL_SQUARES)
