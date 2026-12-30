@@ -6,7 +6,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import discord
 
@@ -108,7 +108,7 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
         tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
         with patch.dict(os.environ, {"MINDO_LFG_PACK": ""}):
             self.assertIsNone(lfg.register_lfg_command(tree))
-        with patch.dict(os.environ, {"MINDO_LFG_PACK": str(self.path) + "-absent"}):
+        with patch.dict(os.environ, {"MINDO_LFG_PACK": str(self.path.parent)}):
             with self.assertLogs("lfg", level="ERROR"):
                 self.assertIsNone(lfg.register_lfg_command(tree))
         self.assertIsNone(tree.get_command("lfg"))
@@ -122,6 +122,38 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
             await command.callback(call)
             self.assertFalse(call.posts[0][0])
 
+    def test_bundled_pack_is_complete_without_a_plaintext_roster(self):
+        board = lfg.load_board("bundled")
+        self.addCleanup(board.archive.close)
+        self.assertNotIn("members.json", board.archive.namelist())
+        self.assertIn("members.sha256.json", board.archive.namelist())
+        self.assertEqual(set(board.squares.values()), lfg.SQUARES)
+
+    async def test_missing_mount_uses_bundled_board(self):
+        bundled = self.path.with_name("bundled.zip")
+        roster = {lfg.member_key(uid): sq for uid, sq in self.ids.items()}
+        with ZipFile(bundled, "w") as archive:
+            archive.writestr("members.sha256.json", json.dumps(roster))
+            for sq in roster.values():
+                archive.writestr(sq + ".gif", b"GIF89a" + sq.encode())
+
+        tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+        with patch.object(lfg, "BUNDLED_PACK", bundled), patch.dict(
+            os.environ, {"MINDO_LFG_PACK": str(self.path) + "-absent"}
+        ), self.assertLogs("lfg", level="WARNING"):
+            board = lfg.register_lfg_command(tree)
+        self.addCleanup(board.archive.close)
+        call = fake(self.uid)
+        await tree.get_command("lfg").callback(call)
+        self.assertEqual(call.posts[0][2], b"GIF89a" + self.ids[self.uid].encode())
+        self.assertFalse(call.posts[0][0])
+
+    def test_corrupt_override_never_falls_back(self):
+        self.board.archive.close()
+        self.path.write_bytes(b"bad")
+        with self.assertRaises(BadZipFile):
+            lfg.load_board(str(self.path))
+
     async def test_old_board_with_center_logo(self):
         old = self.path.with_name("old.zip")
         members = {uid: sq for uid, sq in self.ids.items() if sq != "C4"}
@@ -131,7 +163,7 @@ class LfgTests(unittest.IsolatedAsyncioTestCase):
                 archive.writestr(sq + ".gif", b"GIF89a" + sq.encode())
         board = lfg.Portraits(old)
         self.addCleanup(board.archive.close)
-        self.assertEqual(board.squares, members)
+        self.assertEqual(board.squares, {lfg.member_key(uid): sq for uid, sq in members.items()})
         call = fake(next(uid for uid, sq in self.ids.items() if sq == "C4"))
         await board.show(call)
         self.assertTrue(call.posts[0][0])
