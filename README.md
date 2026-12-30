@@ -421,3 +421,28 @@ that redraw the current result returned by later `/pick-x-comments` calls.
 
 Before using the command for compensated engagement, confirm that the campaign
 complies with the current X Developer Policy and applicable promotion rules.
+
+## Animated community portraits (`/lfg`)
+
+In Mindo AI's general chat, run `/lfg` with no arguments. The Discord account
+that invoked it selects the portrait. The first successful reveal posts the
+board square, the member and the GIF to the channel. Requests from the same
+member in the next hour return the file privately. This cooldown is local to
+the bot process and resets on restart. Unknown members and calls from other
+channels get a private hint.
+
+**Activation**
+
+1. Obtain the private board ZIP from the organizer. Mount it read-only on the
+   bot host, outside the source checkout. Keep it out of Git and Docker builds.
+2. Set `MINDO_LFG_PACK` to the file path in the bot process, for example
+   `/data/mindo-lfg.private.zip`. Restart the service. The existing command
+   sync registers `/lfg`. Leave the variable unset to disable it.
+3. In general chat, allow application commands and let the bot attach files.
+   Test with a board member. Another member should see the first GIF, while
+   an immediate repeat should be visible only to the caller.
+
+The ZIP root contains `members.json` mapping 34 decimal Discord user ID strings
+to unique squares, plus one GIF per square (`A1.gif` through `E7.gif`, except
+`C4`, the board logo). Each file must be at most 5 MiB. A missing or rejected
+pack leaves other commands available. Use a new pack and restart for changes.

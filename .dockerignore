@@ -17,3 +17,4 @@ oauth_pending.json
 **/.qa/
 **/screenshots/
 **/artifacts/
+**/*.private.zip

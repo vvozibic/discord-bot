@@ -20,6 +20,7 @@ import message_audit
 from member_welcome import MemberWelcomeRelay
 from support_panel import SupportPanel, register_support_commands
 from region_week import RegionWeek, register_region_week_command
+from lfg import register_lfg_command
 from command_sync import sync_global_commands
 from game_launcher import ForestTrailView, register_game_command
 from discord_runtime import build_bot_intents, require_message_content
@@ -984,6 +985,7 @@ support_panel = SupportPanel.from_env()
 register_support_commands(tree, support_panel)
 region_week = RegionWeek.from_env()
 register_region_week_command(tree, region_week)
+register_lfg_command(tree)
 member_welcome_relay = MemberWelcomeRelay(
     source_channel_id=config.WELCOME_SOURCE_CHANNEL_ID,
     target_channel_id=config.WELCOME_TARGET_CHANNEL_ID,

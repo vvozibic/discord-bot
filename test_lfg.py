@@ -1,0 +1,135 @@
+import asyncio
+import json
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, patch
+from zipfile import ZipFile
+
+import discord
+
+import lfg
+
+
+def fake(member, guild=lfg.MINDO, channel=lfg.GENERAL):
+    obj = SimpleNamespace(user=SimpleNamespace(id=member),
+                          guild_id=guild, channel_id=channel, posts=[])
+
+    async def direct(text, **kw):
+        obj.posts.append((kw["ephemeral"], text, None))
+
+    async def defer(*, ephemeral, thinking):
+        assert thinking
+        obj.private = ephemeral
+
+    async def edit(*, content, attachments, allowed_mentions):
+        assert len(attachments) == 1
+        assert allowed_mentions.to_dict()["parse"] == []
+        obj.posts.append((obj.private, content, attachments[0].fp.read()))
+
+    obj.response = SimpleNamespace(send_message=direct, defer=defer)
+    obj.edit_original_response = edit
+    return obj
+
+
+class LfgTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "set.private.zip"
+        self.ids = {100000000000000000 + i: s for i, s in enumerate(sorted(lfg.SQUARES))}
+        self.uid = next(iter(self.ids))
+        with ZipFile(self.path, "w") as archive:
+            archive.writestr("members.json", json.dumps(self.ids))
+            for s in self.ids.values():
+                archive.writestr(s + ".gif", b"GIF89a" + s.encode())
+        self.board = lfg.Portraits(self.path)
+        self.addCleanup(self.board.archive.close)
+
+    async def test_each_member_gets_exactly_their_public_gif(self):
+        for uid, sq in self.ids.items():
+            call = fake(uid)
+            await self.board.show(call)
+            self.assertEqual(call.posts, [
+                (False, f"**{sq}** · <@{uid}> · **LFG!** 🚀", b"GIF89a" + sq.encode())
+            ])
+
+    async def test_repeat_is_private_and_expires(self):
+        call = fake(self.uid)
+        await self.board.show(call)
+        await self.board.show(call)
+        self.board.last_public[self.uid] -= 3601
+        await self.board.show(call)
+        self.assertEqual([x[0] for x in call.posts], [False, True, False])
+        self.assertEqual(call.posts[0][2], call.posts[1][2])
+
+    async def test_other_locations_and_non_members(self):
+        for call in [fake(self.uid, guild=None), fake(self.uid, guild=2),
+                     fake(self.uid, channel=9), fake(22)]:
+            await self.board.show(call)
+            self.assertTrue(call.posts[0][0])
+            self.assertIsNone(call.posts[0][2])
+        self.assertFalse(self.board.last_public)
+
+    async def test_duplicate_requests_are_serialized(self):
+        calls = [fake(self.uid), fake(self.uid)]
+        await asyncio.gather(*(self.board.show(c) for c in calls))
+        self.assertEqual(sum(not c.posts[0][0] for c in calls), 1)
+
+    async def test_failed_upload_allows_retry(self):
+        call = fake(self.uid)
+
+        async def fail(**kw):
+            raise OSError("upload")
+
+        call.edit_original_response = fail
+        with self.assertRaises(OSError):
+            await self.board.show(call)
+        retry = fake(self.uid)
+        await self.board.show(retry)
+        self.assertFalse(retry.posts[0][0])
+
+    async def test_discord_rejects_upload(self):
+        call = fake(self.uid)
+        call.delete_original_response = AsyncMock()
+        call.followup = SimpleNamespace(send=AsyncMock())
+        call.edit_original_response = AsyncMock(side_effect=discord.HTTPException(
+            SimpleNamespace(status=403, reason="Forbidden"), "fixture"
+        ))
+        await self.board.show(call)
+        call.delete_original_response.assert_awaited_once()
+        self.assertTrue(call.followup.send.await_args.kwargs["ephemeral"])
+        self.assertNotIn(self.uid, self.board.last_public)
+        self.assertNotIn(self.uid, self.board.busy)
+
+    async def test_conditional_registration(self):
+        tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+        with patch.dict(os.environ, {"MINDO_LFG_PACK": ""}):
+            self.assertIsNone(lfg.register_lfg_command(tree))
+        with patch.dict(os.environ, {"MINDO_LFG_PACK": str(self.path) + "-absent"}):
+            with self.assertLogs("lfg", level="ERROR"):
+                self.assertIsNone(lfg.register_lfg_command(tree))
+        self.assertIsNone(tree.get_command("lfg"))
+        with patch.dict(os.environ, {"MINDO_LFG_PACK": str(self.path)}):
+            board = lfg.register_lfg_command(tree)
+            self.addCleanup(board.archive.close)
+            command = tree.get_command("lfg")
+            self.assertTrue(command.guild_only)
+            self.assertFalse(command.parameters)
+            call = fake(self.uid)
+            await command.callback(call)
+            self.assertFalse(call.posts[0][0])
+
+    def test_incomplete_board_refused(self):
+        bad = self.path.with_name("bad.zip")
+        with ZipFile(bad, "w") as archive:
+            archive.writestr("members.json", "{}")
+        with self.assertRaises(ValueError):
+            lfg.Portraits(bad)
+
+    def test_wired(self):
+        source = Path(__file__).with_name("bot.py").read_text(encoding="utf-8")
+        self.assertIn("from lfg import register_lfg_command", source)
+        self.assertIn("register_lfg_command(tree)", source)

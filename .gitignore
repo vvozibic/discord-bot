@@ -9,3 +9,4 @@ game/.env*
 !game/.env.server.example
 game/.data/
 game/*.log
+*.private.zip
